@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>My Feed</title>
+<style>
+  body{margin:0;background:#000;color:#fff;font-family:system-ui}
+  #feed{height:100dvh;overflow-y:scroll;scroll-snap-type:y mandatory}
+  section{height:100dvh;position:relative;scroll-snap-align:start;scroll-snap-stop:always}
+  video{width:100%;height:100%;object-fit:contain}
+  .side{position:absolute;right:12px;bottom:110px;display:grid;gap:14px}
+  button,label{width:52px;height:52px;border:0;border-radius:50%;background:#0008;color:#fff;font-size:24px;display:grid;place-items:center}
+  .name{position:absolute;left:14px;right:80px;bottom:40px;text-shadow:0 1px 3px #000;overflow-wrap:anywhere}
+  #add{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:2}
+  #empty{position:fixed;top:45%;width:100%;text-align:center}
+</style>
+</head>
+<body>
+<label id="add">＋<input type="file" accept="video/*" multiple hidden></label>
+<p id="empty">Tap ＋ to add videos</p>
+<div id="feed"></div>
+<script>
+const feed = document.getElementById('feed');
+const empty = document.getElementById('empty');
+let db, muted = true;
+
+const store = () => db.transaction('v', 'readwrite').objectStore('v');
+const done = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+
+function play(v) {
+  v.muted = muted;
+  v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+}
+
+// Only keep the current video and its neighbors loaded
+function activate(sec) {
+  const all = [...feed.children], i = all.indexOf(sec);
+  all.forEach((s, n) => {
+    const v = s.querySelector('video');
+    if (Math.abs(n - i) <= 1) { if (!v.src) v.src = URL.createObjectURL(s.item.blob); }
+    else if (v.src) { URL.revokeObjectURL(v.src); v.removeAttribute('src'); v.load(); }
+    if (n === i) play(v); else v.pause();
+  });
+}
+
+const watcher = new IntersectionObserver(
+  es => es.forEach(e => e.isIntersecting && activate(e.target)),
+  { threshold: 0.6 }
+);
+
+function addSlide(item, key) {
+  const s = document.createElement('section');
+  s.item = item;
+  s.innerHTML = `<video loop playsinline muted></video>
+    <div class="side"><button></button><button></button><button>🗑️</button></div>
+    <div class="name"></div>`;
+  const v = s.querySelector('video');
+  const [like, sound, del] = s.querySelectorAll('button');
+  s.querySelector('.name').textContent = item.name;
+  const draw = () => {
+    like.textContent = item.liked ? '❤️' : '🤍';
+    sound.textContent = muted ? '🔇' : '🔊';
+  };
+  draw();
+  s.draw = draw;
+  v.onclick = () => v.paused ? play(v) : v.pause();
+  like.onclick = () => {
+    item.liked = !item.liked; draw();
+    if (key !== undefined) store().put(item, key);
+  };
+  sound.onclick = () => {
+    muted = !muted;
+    [...feed.children].forEach(x => x.draw());
+    play(v);
+  };
+  del.onclick = () => {
+    if (!confirm('Remove from feed?')) return;
+    if (key !== undefined) store().delete(key);
+    watcher.unobserve(s); s.remove();
+    empty.hidden = feed.children.length > 0;
+  };
+  feed.append(s);
+  watcher.observe(s);
+  empty.hidden = true;
+}
+
+document.querySelector('input').onchange = async e => {
+  for (const f of e.target.files) {
+    const item = { blob: f, name: f.name, liked: false };
+    let key;
+    try { key = await done(store().add(item)); }
+    catch { alert('Could not save ' + f.name + '. It will play until you close the app.'); }
+    addSlide(item, key);
+  }
+  e.target.value = '';
+};
+
+(async () => {
+  try {
+    const open = indexedDB.open('myfeed', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('v', { autoIncrement: true });
+    db = await done(open);
+    const [keys, items] = await Promise.all([done(store().getAllKeys()), done(store().getAll())]);
+    items.forEach((item, i) => addSlide(item, keys[i]));
+  } catch { console.warn('Saving is unavailable'); }
+})();
+</script>
+</body>
+</html>
