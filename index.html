@@ -21,7 +21,27 @@
   #empty{position:fixed;top:45%;width:100%;text-align:center}
 </style>
 </head>
-<body>
+<style>
+  video{touch-action:manipulation}
+  .side button{background:none;font-size:34px;filter:drop-shadow(0 2px 3px #000)}
+  section::after{content:'';position:absolute;inset:auto 0 0;height:180px;background:linear-gradient(transparent,#000a);pointer-events:none}
+  .side,.name{z-index:1}
+  .name{font-weight:600}
+  #bar{position:fixed;left:0;bottom:0;height:3px;width:0;background:#7c5cff;z-index:3}
+</style>
+<div id="bar"></div>
+<script>
+document.addEventListener('timeupdate', e => {
+  const v = e.target;
+  if (!v.paused) document.getElementById('bar').style.width = (v.currentTime / v.duration * 100) + '%';
+}, true);
+document.addEventListener('dblclick', e => {
+  if (e.target.tagName !== 'VIDEO') return;
+  const like = e.target.parentElement.querySelector('.side button');
+  if (like.textContent !== '❤️') like.click();
+});
+</script>
+  <body>
 <button id="shuffle" class="top">🔀</button>
 <button id="auto" class="top"></button>
 <div id="title" class="top"></div>
