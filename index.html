@@ -6,24 +6,30 @@
 <title>My Feed</title>
 <style>
   body{margin:0;background:#000;color:#fff;font-family:system-ui}
-  #feed{height:100dvh;overflow-y:scroll;scroll-snap-type:y mandatory}
-  section{height:100dvh;position:relative;scroll-snap-align:start;scroll-snap-stop:always}
-  video{width:100%;height:100%;object-fit:contain;touch-action:manipulation}
-  section::after{content:'';position:absolute;inset:auto 0 0;height:180px;background:linear-gradient(transparent,#000a);pointer-events:none}
+  #feed{height:calc(100dvh - 60px);overflow-y:scroll;scroll-snap-type:y mandatory}
+  section{height:100%;position:relative;scroll-snap-align:start;scroll-snap-stop:always;overflow:hidden}
+  section video{width:100%;height:100%;object-fit:contain;touch-action:manipulation}
   button,label{border:0;background:none;color:#fff;font-size:28px;display:grid;place-items:center;padding:0;min-width:52px;height:52px;filter:drop-shadow(0 2px 3px #000)}
-  .side{position:absolute;right:10px;bottom:60px;display:grid;gap:8px;justify-items:center;z-index:1}
-  .side button{font-size:34px}
+  .side{position:absolute;right:10px;bottom:60px;display:grid;gap:6px;justify-items:center}
   .count{display:block;text-align:center;font-size:13px;font-weight:600;text-shadow:0 1px 3px #000}
-  .name{position:absolute;left:14px;right:80px;bottom:30px;z-index:1;font-weight:600;overflow-wrap:anywhere;text-shadow:0 1px 3px #000}
+  .side .speed{font-size:17px;font-weight:800}
+  .name{position:absolute;left:14px;right:80px;bottom:48px;font-weight:600;overflow-wrap:anywhere;text-shadow:0 1px 3px #000}
+  .seek{position:absolute;left:12px;right:12px;bottom:8px;display:flex;gap:8px;align-items:center;font-size:12px;text-shadow:0 1px 3px #000}
+  .seek input{flex:1;accent-color:#7c5cff}
+  .pop{position:absolute;top:40%;left:50%;font-size:100px;pointer-events:none;animation:pop .8s forwards}
+  @keyframes pop{0%{transform:translate(-50%,-50%) scale(0)}40%{transform:translate(-50%,-50%) scale(1.3)}100%{transform:translate(-50%,-120%) scale(1);opacity:0}}
   .top{position:fixed;top:calc(12px + env(safe-area-inset-top));z-index:2}
-  #add{right:12px}
   #shuffle{left:12px}
-  #auto{left:72px}
-  #title{left:50%;transform:translateX(-50%);max-width:calc(100% - 260px);line-height:52px;font-weight:800;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 4px #000}
+  #auto{right:12px}
+  #title{left:50%;transform:translateX(-50%);max-width:55%;line-height:52px;font-weight:800;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 4px #000}
   #empty{position:fixed;top:45%;width:100%;text-align:center}
-  #bar{position:fixed;left:0;bottom:0;height:3px;width:0;background:#7c5cff;z-index:3}
-  #sheet{position:fixed;inset:0;z-index:4;background:#0006;display:flex;flex-direction:column;justify-content:flex-end}
-  #sheet[hidden]{display:none}
+  nav{position:fixed;left:0;right:0;bottom:0;height:60px;background:#000;display:flex;justify-content:space-around;align-items:center;z-index:5}
+  #profile{position:fixed;inset:0 0 60px;background:#111;z-index:4;overflow-y:auto;text-align:center;padding-top:30px}
+  #profile[hidden],#sheet[hidden]{display:none}
+  #avatar{width:96px;height:96px;border-radius:50%;background:#333 center/cover;margin:auto;font-size:44px;overflow:hidden}
+  #grid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+  #grid video{width:100%;aspect-ratio:3/4;object-fit:cover;background:#222}
+  #sheet{position:fixed;inset:0;z-index:6;background:#0006;display:flex;flex-direction:column;justify-content:flex-end}
   #panel{background:#1c1c22;border-radius:16px 16px 0 0;height:60%;display:flex;flex-direction:column;padding:12px}
   #list{flex:1;overflow-y:auto;overflow-wrap:anywhere}
   #panel header,#form{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -32,12 +38,21 @@
 </head>
 <body>
 <button id="shuffle" class="top">🔀</button>
-<button id="auto" class="top"></button>
 <div id="title" class="top"></div>
-<label id="add" class="top">＋<input id="file" type="file" accept="video/*" multiple hidden></label>
+<button id="auto" class="top"></button>
 <p id="empty">Tap ＋ to add videos</p>
 <div id="feed"></div>
-<div id="bar"></div>
+<div id="profile" hidden>
+  <label id="avatar">👤<input id="pic" type="file" accept="image/*" hidden></label>
+  <h2 id="user"></h2>
+  <p id="stats"></p>
+  <div id="grid"></div>
+</div>
+<nav>
+  <button id="home">🏠</button>
+  <label>➕<input id="file" type="file" accept="video/*" multiple hidden></label>
+  <button id="me">👤</button>
+</nav>
 <div id="sheet" hidden>
   <div id="panel">
     <header><b>Comments</b><button id="close">✕</button></header>
@@ -47,22 +62,24 @@
 </div>
 <script>
 const $ = id => document.getElementById(id);
-const feed = $('feed'), empty = $('empty'), sheet = $('sheet');
-let db, open_, muted = true, auto = true, appName = 'My Feed';
+const feed = $('feed'), empty = $('empty'), sheet = $('sheet'), profile = $('profile');
+let db, cur, commenting, muted = true, auto = true, speed = 1, appName = 'My Feed', user = 'My Name';
 
 const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-try {
-  appName = localStorage.getItem('appName') || appName;
-  auto = localStorage.getItem('auto') !== 'off';
-} catch {}
+const load = k => { try { return localStorage.getItem(k); } catch { return null; } };
+appName = load('appName') || appName;
+user = load('user') || user;
+auto = load('auto') !== 'off';
 
 const store = () => db.transaction('v', 'readwrite').objectStore('v');
 const done = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const time = t => isFinite(t) ? Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0') : '0:00';
+const slides = () => [...feed.children];
 
 function drawTop() {
   $('title').textContent = document.title = appName;
   $('auto').textContent = auto ? '⏭️' : '🔁';
-  [...feed.children].forEach(s => s.draw());
+  slides().forEach(s => s.draw());
 }
 $('title').onclick = () => {
   const n = (prompt('App name:', appName) || '').trim();
@@ -70,7 +87,7 @@ $('title').onclick = () => {
 };
 $('auto').onclick = () => { auto = !auto; save('auto', auto ? 'on' : 'off'); drawTop(); };
 $('shuffle').onclick = () => {
-  const all = [...feed.children];
+  const all = slides();
   if (all.length < 2) return;
   for (let i = all.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -81,8 +98,61 @@ $('shuffle').onclick = () => {
   activate(all[0]);
 };
 
+// Profile
+function clearGrid() {
+  $('grid').querySelectorAll('video').forEach(v => URL.revokeObjectURL(v.src.split('#')[0]));
+  $('grid').replaceChildren();
+}
+function goHome() {
+  profile.hidden = true;
+  clearGrid();
+  if (cur && cur.isConnected) activate(cur);
+}
+$('home').onclick = goHome;
+$('me').onclick = () => {
+  clearGrid();
+  profile.hidden = false;
+  const all = slides();
+  all.forEach(s => s.querySelector('video').pause());
+  const total = all.reduce((n, s) => n + s.item.likes + (s.item.liked ? 1 : 0), 0);
+  $('user').textContent = user;
+  $('stats').textContent = all.length + ' videos · ' + total.toLocaleString() + ' likes';
+  all.forEach(s => {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'metadata';
+    v.src = URL.createObjectURL(s.item.blob) + '#t=0.1';
+    v.onclick = () => { cur = s; s.scrollIntoView({ behavior: 'instant' }); goHome(); };
+    $('grid').append(v);
+  });
+};
+$('user').onclick = () => {
+  const n = (prompt('Your name:', user) || '').trim();
+  if (n) { user = n; save('user', n); $('user').textContent = n; }
+};
+function showPic(url) {
+  if (!url) return;
+  $('avatar').style.backgroundImage = `url(${url})`;
+  $('avatar').firstChild.textContent = '';
+}
+$('pic').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 200;
+    const side = Math.min(img.width, img.height);
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 200, 200);
+    const url = c.toDataURL('image/jpeg');
+    save('pic', url); showPic(url);
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(f);
+};
+
+// Comments
 function drawComments() {
-  $('list').replaceChildren(...open_.item.comments.map(c => {
+  $('list').replaceChildren(...commenting.item.comments.map(c => {
     const p = document.createElement('p');
     p.textContent = c;
     return p;
@@ -93,24 +163,27 @@ $('form').onsubmit = e => {
   e.preventDefault();
   const t = $('text').value.trim();
   if (!t) return;
-  open_.item.comments.push(t);
+  commenting.item.comments.push(t);
   $('text').value = '';
-  open_.persist(); open_.draw(); drawComments();
+  commenting.persist(); commenting.draw(); drawComments();
   $('list').scrollTop = $('list').scrollHeight;
 };
 
+// Feed
 function play(v) {
   v.muted = muted;
+  v.playbackRate = speed;
   v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
 }
 
 function activate(sec) {
-  const all = [...feed.children], i = all.indexOf(sec);
+  cur = sec;
+  const all = slides(), i = all.indexOf(sec);
   all.forEach((s, n) => {
     const v = s.querySelector('video');
     if (Math.abs(n - i) <= 1) { if (!v.src) v.src = URL.createObjectURL(s.item.blob); }
     else if (v.src) { URL.revokeObjectURL(v.src); v.removeAttribute('src'); v.load(); }
-    if (n === i) play(v); else v.pause();
+    if (n === i && profile.hidden) play(v); else v.pause();
   });
 }
 
@@ -130,17 +203,21 @@ function addSlide(item, key) {
     <div class="side">
       <div><button></button><span class="count"></span></div>
       <div><button>💬</button><span class="count"></span></div>
-      <button></button><button>🗑️</button>
+      <button class="speed"></button><button></button><button>🗑️</button>
     </div>
-    <div class="name"></div>`;
+    <div class="name"></div>
+    <div class="seek"><span>0:00</span><input type="range" min="0" max="0" step="any" value="0"><span>0:00</span></div>`;
   const v = s.querySelector('video');
-  const [like, comment, sound, del] = s.querySelectorAll('button');
+  const [like, comment, rate, sound, del] = s.querySelectorAll('button');
   const [likes, comments] = s.querySelectorAll('.count');
+  const [now, length] = s.querySelectorAll('.seek span');
+  const seek = s.querySelector('.seek input');
   s.querySelector('.name').textContent = item.name;
   s.draw = () => {
     like.textContent = item.liked ? '❤️' : '🤍';
     likes.textContent = (item.likes + (item.liked ? 1 : 0)).toLocaleString();
     comments.textContent = item.comments.length;
+    rate.textContent = speed + 'x';
     sound.textContent = muted ? '🔇' : '🔊';
     v.loop = !auto;
   };
@@ -151,7 +228,13 @@ function addSlide(item, key) {
     const n = parseInt(prompt('Number of likes:', item.likes), 10);
     if (n >= 0) { item.likes = n; persist(); s.draw(); }
   };
-  comment.onclick = () => { open_ = s; drawComments(); sheet.hidden = false; };
+  comment.onclick = () => { commenting = s; drawComments(); sheet.hidden = false; };
+  rate.onclick = () => {
+    const speeds = [0.5, 1, 1.5, 2];
+    speed = speeds[(speeds.indexOf(speed) + 1) % speeds.length];
+    v.playbackRate = speed;
+    drawTop();
+  };
   sound.onclick = () => { muted = !muted; drawTop(); play(v); };
   del.onclick = () => {
     if (!confirm('Remove from feed?')) return;
@@ -160,8 +243,17 @@ function addSlide(item, key) {
     empty.hidden = feed.children.length > 0;
   };
   v.onclick = () => v.paused ? play(v) : v.pause();
-  v.ondblclick = () => { if (!item.liked) toggleLike(); };
-  v.ontimeupdate = () => { if (!v.paused) $('bar').style.width = (v.currentTime / v.duration * 100) + '%'; };
+  v.ondblclick = () => {
+    if (!item.liked) toggleLike();
+    const heart = document.createElement('div');
+    heart.className = 'pop';
+    heart.textContent = '❤️';
+    heart.onanimationend = () => heart.remove();
+    s.append(heart);
+  };
+  v.onloadedmetadata = () => { seek.max = v.duration; length.textContent = time(v.duration); };
+  v.ontimeupdate = () => { seek.value = v.currentTime; now.textContent = time(v.currentTime); };
+  seek.oninput = () => { v.currentTime = seek.value; now.textContent = time(+seek.value); };
   v.onended = () => {
     const next = s.nextElementSibling || feed.firstElementChild;
     if (next === s || !sheet.hidden) play(v);
@@ -173,6 +265,7 @@ function addSlide(item, key) {
 }
 
 $('file').onchange = async e => {
+  goHome();
   for (const f of e.target.files) {
     const item = { blob: f, name: f.name, liked: false };
     let key;
@@ -184,6 +277,7 @@ $('file').onchange = async e => {
 };
 
 drawTop();
+showPic(load('pic'));
 
 (async () => {
   try {
